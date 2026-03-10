@@ -73,5 +73,25 @@ class TestKernelCache(unittest.TestCase):
         self.assertIn(warp.config.version, warp.config.kernel_cache_dir)
 
 
+class TestCudaPrecompiledHeaders(unittest.TestCase):
+    def setUp(self):
+        self._original_use_precompiled_headers = warp.config.use_precompiled_headers
+
+    def tearDown(self):
+        warp.config.use_precompiled_headers = self._original_use_precompiled_headers
+
+    def test_precompiled_headers_disabled_by_config(self):
+        warp.config.use_precompiled_headers = False
+        self.assertFalse(warp._src.build._should_use_cuda_precompiled_headers(toolkit_version=(13, 1)))
+
+    def test_precompiled_headers_enabled_before_cuda_13_2(self):
+        warp.config.use_precompiled_headers = True
+        self.assertTrue(warp._src.build._should_use_cuda_precompiled_headers(toolkit_version=(13, 1)))
+
+    def test_precompiled_headers_disabled_for_cuda_13_2(self):
+        warp.config.use_precompiled_headers = True
+        self.assertFalse(warp._src.build._should_use_cuda_precompiled_headers(toolkit_version=(13, 2)))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

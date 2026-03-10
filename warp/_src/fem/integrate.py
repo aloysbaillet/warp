@@ -1248,8 +1248,12 @@ def _generate_auxiliary_kernels(
     else:
         if not device.is_cuda or qp_eval_count < 3 * dispatch_tile_size * test.domain.element_count():
             dispatch_tile_size = 1
+        # The bilinear dispatch pass only reshuffles precomputed local results into triplets.
+        # Its temporaries are always non-differentiable, so compiling a backward kernel is unnecessary.
+        dispatch_kernel_options = dict(kernel_options or {})
+        dispatch_kernel_options["enable_backward"] = False
         dispatch_kernel = make_bilinear_dispatch_kernel(
-            test, trial, quadrature, accumulate_dtype, dispatch_tile_size, kernel_options
+            test, trial, quadrature, accumulate_dtype, dispatch_tile_size, dispatch_kernel_options
         )
 
     return ((dispatch_kernel, dispatch_tile_size),)

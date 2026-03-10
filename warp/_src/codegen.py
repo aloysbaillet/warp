@@ -2398,9 +2398,16 @@ class Adjoint:
                 attr = adj.add_var(attr_type)
 
                 if is_reference(aggregate.type):
-                    adj.add_forward(f"{attr.emit()} = {cast}&({aggregate.emit()}->{attr_var.label});")
+                    forward = f"{attr.emit()} = {cast}&({aggregate.emit()}->{attr_var.label});"
                 else:
-                    adj.add_forward(f"{attr.emit()} = {cast}&({aggregate.emit()}.{attr_var.label});")
+                    forward = f"{attr.emit()} = {cast}&({aggregate.emit()}.{attr_var.label});"
+
+                if is_array(attr_var.type):
+                    replay = forward + "\n" + adj.indentation + f"{attr.emit_adj()} = {aggregate.emit_adj()}.{attr_var.label};"
+                else:
+                    replay = None
+
+                adj.add_forward(forward, replay=replay)
 
                 if adj.is_differentiable_value_type(strip_reference(attr_type)):
                     adj.add_reverse(f"{aggregate.emit_adj()}.{attr_var.label} += {adj_cast}{attr.emit_adj()};")

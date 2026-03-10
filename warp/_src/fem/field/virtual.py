@@ -1094,14 +1094,14 @@ def make_bilinear_dispatch_kernel(
         # write block value
         block_offset = test_node_offset * max_nodes_per_element + trial_node
         if wp.static(tile_size) > 1:
-            val_sum = wp.tile_sum(wp.tile(val_sum, preserve_type=True))[0]
+            t_sum = wp.tile_sum(wp.tile(val_sum, preserve_type=True))[0]
 
             for dof in range(lane, wp.static(TEST_NODE_DOF_COUNT * TRIAL_NODE_DOF_COUNT), wp.static(tile_size)):
                 test_node_dof = dof // TRIAL_NODE_DOF_COUNT
                 trial_node_dof = dof - TRIAL_NODE_DOF_COUNT * test_node_dof
 
                 triplet_values[block_offset, test_node_dof, trial_node_dof] = triplet_values.dtype(
-                    val_sum[test_node_dof, trial_node_dof]
+                    t_sum[test_node_dof, trial_node_dof]
                 )
         else:
             for test_node_dof in range(TEST_NODE_DOF_COUNT):

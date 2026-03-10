@@ -36,6 +36,20 @@ nvJitLink_input_type = {"cubin": 1, "ptx": 2, "ltoir": 3, "fatbin": 4, "object":
 warp_home = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
 
 
+def _should_use_cuda_precompiled_headers(toolkit_version=None) -> bool:
+    if not warp.config.use_precompiled_headers:
+        return False
+
+    if toolkit_version is None:
+        runtime = getattr(warp._src.context, "runtime", None)
+        toolkit_version = None if runtime is None else runtime.toolkit_version
+
+    if toolkit_version == (13, 2):
+        return False
+
+    return True
+
+
 # builds cuda source to PTX or CUBIN using NVRTC (output type determined by output_path extension)
 def build_cuda(
     cu_path,
@@ -94,7 +108,7 @@ def build_cuda(
             fuse_fp,
             lineinfo,
             compile_time_trace,
-            warp.config.use_precompiled_headers,
+            _should_use_cuda_precompiled_headers(),
             output_path,
             kernel_cache_dir_bytes,
             num_link,

@@ -34,6 +34,11 @@ class Multiplicands:
     y: wp.array(dtype=float)
 
 
+@wp.struct
+class ScaleParams:
+    scale: wp.array(dtype=float)
+
+
 @wp.kernel
 def mul_variable(mutiplicands: Multiplicands, z: wp.array(dtype=float)):
     tid = wp.tid()
@@ -46,6 +51,32 @@ def dot_product(x: wp.array(dtype=float), y: wp.array(dtype=float), z: wp.array(
     tid = wp.tid()
 
     wp.atomic_add(z, 0, x[tid] * y[tid])
+
+
+@wp.kernel
+def scatter_2d(x: wp.array(dtype=float), y: wp.array2d(dtype=float)):
+    tid = wp.tid()
+
+    wp.atomic_add(y, tid // 2, tid % 2, x[tid])
+
+
+@wp.func
+def scale_value(x: float, scale: wp.array(dtype=float)):
+    return x * scale[0]
+
+
+@wp.kernel
+def scatter_scaled_2d(x: wp.array(dtype=float), scale: wp.array(dtype=float), y: wp.array2d(dtype=float)):
+    tid = wp.tid()
+
+    wp.atomic_add(y, tid // 2, tid % 2, scale_value(x[tid], scale))
+
+
+@wp.kernel
+def scatter_scaled_struct_2d(x: wp.array(dtype=float), params: ScaleParams, y: wp.array2d(dtype=float)):
+    tid = wp.tid()
+
+    wp.atomic_add(y, tid // 2, tid % 2, scale_value(x[tid], params.scale))
 
 
 def test_tape_mul_constant(test, device):
@@ -131,6 +162,59 @@ def test_tape_dot_product(test, device):
     # grad_x=y, grad_y=x
     assert_np_equal(tape.gradients[x].numpy(), y.numpy())
     assert_np_equal(tape.gradients[y].numpy(), x.numpy())
+
+
+def test_tape_scatter_2d(test, device):
+    tape = wp.Tape()
+
+    with tape:
+        x = wp.array(np.arange(1, 5), dtype=wp.float32, device=device, requires_grad=True)
+        y = wp.zeros(shape=(2, 2), dtype=wp.float32, device=device, requires_grad=True)
+
+        wp.launch(kernel=scatter_2d, dim=4, inputs=[x], outputs=[y], device=device)
+
+    assert_np_equal(y.numpy(), np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32))
+
+    tape.backward(grads={y: wp.ones_like(y)})
+
+    assert_np_equal(tape.gradients[x].numpy(), np.ones(4, dtype=np.float32))
+
+
+def test_tape_scatter_scaled_2d(test, device):
+    tape = wp.Tape()
+
+    with tape:
+        x = wp.array(np.arange(1, 5), dtype=wp.float32, device=device, requires_grad=True)
+        scale = wp.ones(1, dtype=wp.float32, device=device, requires_grad=True)
+        y = wp.zeros(shape=(2, 2), dtype=wp.float32, device=device, requires_grad=True)
+
+        wp.launch(kernel=scatter_scaled_2d, dim=4, inputs=[x, scale], outputs=[y], device=device)
+
+    assert_np_equal(y.numpy(), np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32))
+
+    tape.backward(grads={y: wp.ones_like(y)})
+
+    assert_np_equal(tape.gradients[x].numpy(), np.ones(4, dtype=np.float32))
+    test.assertAlmostEqual(tape.gradients[scale].numpy()[0], 10.0)
+
+
+def test_tape_scatter_scaled_struct_2d(test, device):
+    tape = wp.Tape()
+
+    with tape:
+        params = ScaleParams()
+        params.scale = wp.ones(1, dtype=wp.float32, device=device, requires_grad=True)
+        x = wp.array(np.arange(1, 5), dtype=wp.float32, device=device, requires_grad=True)
+        y = wp.zeros(shape=(2, 2), dtype=wp.float32, device=device, requires_grad=True)
+
+        wp.launch(kernel=scatter_scaled_struct_2d, dim=4, inputs=[x, params], outputs=[y], device=device)
+
+    assert_np_equal(y.numpy(), np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32))
+
+    tape.backward(grads={y: wp.ones_like(y)})
+
+    assert_np_equal(tape.gradients[x].numpy(), np.ones(4, dtype=np.float32))
+    test.assertAlmostEqual(tape.gradients[params].scale.numpy()[0], 10.0)
 
 
 @wp.kernel
@@ -332,6 +416,9 @@ class TestTape(unittest.TestCase):
 add_function_test(TestTape, "test_tape_mul_constant", test_tape_mul_constant, devices=devices)
 add_function_test(TestTape, "test_tape_mul_variable", test_tape_mul_variable, devices=devices)
 add_function_test(TestTape, "test_tape_dot_product", test_tape_dot_product, devices=devices)
+add_function_test(TestTape, "test_tape_scatter_2d", test_tape_scatter_2d, devices=devices)
+add_function_test(TestTape, "test_tape_scatter_scaled_2d", test_tape_scatter_scaled_2d, devices=devices)
+add_function_test(TestTape, "test_tape_scatter_scaled_struct_2d", test_tape_scatter_scaled_struct_2d, devices=devices)
 add_function_test(TestTape, "test_tape_zero_multiple_outputs", test_tape_zero_multiple_outputs, devices=devices)
 add_function_test(TestTape, "test_tape_nested_struct", test_tape_nested_struct, devices=devices)
 add_function_test(TestTape, "test_tape_visualize", test_tape_visualize, devices=devices)
